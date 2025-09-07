@@ -1,0 +1,40 @@
+# Core framework
+fastapi==0.115.0
+uvicorn[standard]==0.30.0
+
+# Database
+SQLAlchemy==2.0.31
+alembic==1.13.2
+psycopg[binary] # PostgreSQL driver (binary for speed)
+
+# Auth & Security
+firebase-admin # Verify Firebase ID tokens
+python-jose[cryptography] # JWT utilities if needed
+passlib[bcrypt] # (optional) password hashing if local users
+
+# Data & Validation
+pydantic
+pydantic-settings # manage env vars cleanly
+
+# Utils
+httpx # for webhook/notifications
+python-dotenv # local .env loading
+
+# Testing
+pytest
+pytest-asyncio
+httpx
+
+# Visualization
+matplotlib>=3.7.0
+seaborn>=0.12.0
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Mapping libraries
+folium>=0.14.0
+contextily>=1.4.0
+geopandas>=0.14.0
+
+flask
+flask-cors

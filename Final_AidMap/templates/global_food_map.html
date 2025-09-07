@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AidMap - Food Request Map</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.0/css/all.min.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.3/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/python-visualization/folium@main/folium/templates/leaflet_heat.min.js"></script>
+    
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #map { position: absolute; top: 0; bottom: 0; right: 0; left: 0; z-index: 1; }
+        
+        .panel {
+            position: absolute;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 12px;
+            padding: 15px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+        
+        .control-panel {
+            top: 50%;
+            left: 20px;
+            transform: translateY(-50%);
+            min-width: 280px;
+        }
+        
+        .map-mode-panel {
+            top: 20px;
+            right: 20px;
+            min-width: 180px;
+        }
+        
+        .legend {
+            bottom: 20px;
+            right: 20px;
+            min-width: 150px;
+        }
+        
+        .btn {
+            display: block;
+            width: 100%;
+            margin-bottom: 8px;
+            padding: 8px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .btn:hover { background: rgba(255, 255, 255, 0.2); transform: translateY(-1px); }
+        .btn.active { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        
+        .btn-submit {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            padding: 12px;
+            font-weight: 600;
+        }
+        
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; margin-bottom: 4px; font-size: 0.9rem; }
+        .form-group input, .form-group select, .form-group textarea {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            font-size: 0.9rem;
+        }
+        
+        .form-group input::placeholder, .form-group textarea::placeholder { color: rgba(255, 255, 255, 0.6); }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .my-request {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .my-request h6 { margin-bottom: 5px; }
+        .my-request p { font-size: 0.8rem; color: rgba(255, 255, 255, 0.8); margin-bottom: 8px; }
+        
+        .status {
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 500;
+        }
+        
+        .status-active { background: rgba(255, 68, 68, 0.2); color: #ff4444; }
+        .status-fulfilled { background: rgba(68, 255, 68, 0.2); color: #44ff44; }
+        .status-pending { background: rgba(255, 165, 0, 0.2); color: #ffa500; }
+        
+        .btn-revoke {
+            background: rgba(255, 68, 68, 0.2);
+            border: 1px solid rgba(255, 68, 68, 0.3);
+            color: #ff4444;
+            font-size: 0.7rem;
+            padding: 4px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        
+        .btn-revoke:hover { background: rgba(255, 68, 68, 0.3); }
+        
+        .cooldown-info {
+            background: rgba(255, 165, 0, 0.2);
+            border: 1px solid rgba(255, 165, 0, 0.3);
+            color: #ffa500;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            font-size: 0.9rem;
+        }
+        
+        .no-requests {
+            text-align: center;
+            padding: 20px;
+            color: rgba(255, 255, 255, 0.6);
+        }
+        
+        h4, h6 { margin-bottom: 10px; }
+        .mb-2 { margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+    <!-- Control Panel -->
+    <div class="panel control-panel">
+        <h4><i class="fas fa-utensils me-2"></i>Food Request</h4>
+        
+        <div id="cooldown-info" class="cooldown-info" style="display: none;">
+            <strong>⏰ Cooldown Active:</strong> You can only submit one request per 24 hours.
+            <div id="cooldown-timer"></div>
+        </div>
+        
+        <form id="request-form">
+            <div class="form-group">
+                <label for="location-method">Location</label>
+                <select id="location-method" onchange="toggleLocationInput()">
+                    <option value="current">Use Current Location</option>
+                    <option value="manual">Enter Coordinates</option>
+                </select>
+            </div>
+            
+            <div id="manual-location" class="form-group" style="display: none;">
+                <label for="latitude">Latitude</label>
+                <input type="number" id="latitude" step="any" placeholder="e.g., 47.6101">
+                <label for="longitude" style="margin-top: 8px;">Longitude</label>
+                <input type="number" id="longitude" step="any" placeholder="e.g., -122.4194">
+            </div>
+            
+            <div class="form-group">
+                <label for="description">Description</label>
+                <textarea id="description" placeholder="Describe what food you need..." rows="3" required></textarea>
+            </div>
+            
+            <div class="form-group">
+                <label for="priority">Priority</label>
+                <select id="priority" required>
+                    <option value="1">1 - Low</option>
+                    <option value="2">2 - Medium</option>
+                    <option value="3" selected>3 - High</option>
+                    <option value="4">4 - Urgent</option>
+                    <option value="5">5 - Emergency</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="contact">Contact Info (Optional)</label>
+                <input type="text" id="contact" placeholder="Phone or email">
+            </div>
+            
+            <button type="submit" class="btn btn-submit" id="submit-btn">
+                <i class="fas fa-paper-plane me-2"></i>Submit Request
+            </button>
+        </form>
+        
+        <div id="my-requests-card" style="margin-top: 20px;">
+            <h6><i class="fas fa-list me-2"></i>My Requests</h6>
+            <div id="my-requests">
+                <div class="no-requests">No requests submitted yet</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Map Mode Panel -->
+    <div class="panel map-mode-panel">
+        <h6><i class="fas fa-layer-group me-2"></i>Map Style</h6>
+        <button class="btn" onclick="changeMapMode('osm')" data-mode="osm">OpenStreetMap</button>
+        <button class="btn" onclick="changeMapMode('google')" data-mode="google">Google Maps</button>
+        <button class="btn" onclick="changeMapMode('satellite')" data-mode="satellite">Google Satellite</button>
+        <button class="btn" onclick="changeMapMode('hybrid')" data-mode="hybrid">Google Hybrid</button>
+        <button class="btn" onclick="changeMapMode('cartodb')" data-mode="cartodb">CartoDB Positron</button>
+        <button class="btn active" onclick="changeMapMode('dark')" data-mode="dark">CartoDB Dark</button>
+        <button class="btn" onclick="changeMapMode('black')" data-mode="black">All Black</button>
+        <button class="btn" onclick="changeMapMode('heatmap')" data-mode="heatmap">
+            <i class="fas fa-fire me-2"></i>Heatmap View
+        </button>
+    </div>
+
+    <!-- Legend -->
+    <div class="panel legend">
+        <h6><i class="fas fa-info-circle me-2"></i>Legend</h6>
+        <div id="normal-legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #ff4444;"></div>
+                <span>Active Requests</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #44ff44;"></div>
+                <span>Fulfilled Requests</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #ffa500;"></div>
+                <span>Pending Requests</span>
+            </div>
+        </div>
+        <div id="heatmap-legend" style="display: none;">
+            <div class="legend-item">
+                <div class="legend-color" style="background: linear-gradient(90deg, blue, cyan, lime, yellow, orange, red);"></div>
+                <span>Request Density</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #ffffff; border: 1px solid #000;"></div>
+                <span>Individual Requests</span>
+            </div>
+            <p style="font-size: 0.7rem; color: rgba(255,255,255,0.7); margin-top: 8px;">
+                Red = High density<br>
+                Blue = Low density
+            </p>
+        </div>
+    </div>
+
+    <!-- Map Container -->
+    <div id="map"></div>
+
+    <script>
+        let map, requestMarkers = [], heatmapLayer, currentMapMode = 'dark';
+        let mapLayers = {};
+        let isHeatmapMode = false;
+
+        // Initialize map
+        function initMap() {
+            map = L.map('map', {
+                center: [20.0, 0.0],
+                zoom: 2,
+                worldCopyJump: true,
+                minZoom: 1,
+                maxZoom: 18,
+                zoomControl: false
+            });
+
+            // Initialize map layers
+            mapLayers = {
+                'osm': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }),
+                'google': L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { attribution: 'Google Maps' }),
+                'satellite': L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', { attribution: 'Google Satellite' }),
+                'hybrid': L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { attribution: 'Google Hybrid' }),
+                'cartodb': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CartoDB', subdomains: 'abcd' }),
+                'dark': L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CartoDB', subdomains: 'abcd' }),
+                'black': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CartoDB', subdomains: 'abcd' })
+            };
+
+            mapLayers[currentMapMode].addTo(map);
+            loadRequests();
+            checkCooldown();
+        }
+
+        // Change map mode
+        function changeMapMode(mode) {
+            // Handle heatmap mode
+            if (mode === 'heatmap') {
+                isHeatmapMode = true;
+                showHeatmapView();
+            } else {
+                isHeatmapMode = false;
+                hideHeatmapView();
+                
+                // Remove current layer and add new one
+                if (mapLayers[currentMapMode]) {
+                    map.removeLayer(mapLayers[currentMapMode]);
+                }
+                currentMapMode = mode;
+                mapLayers[mode].addTo(map);
+            }
+            
+            document.querySelectorAll('.mode-button, .btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
+        }
+
+        // Load requests from API
+        async function loadRequests() {
+            try {
+                const response = await fetch('/api/requests');
+                const requests = await response.json();
+                
+                // Clear existing markers and heatmap
+                requestMarkers.forEach(marker => map.removeLayer(marker));
+                requestMarkers = [];
+                if (heatmapLayer) {
+                    map.removeLayer(heatmapLayer);
+                    heatmapLayer = null;
+                }
+                
+                if (requests.length === 0) return;
+                
+                if (isHeatmapMode) {
+                    // Show only heatmap in heatmap mode
+                    showDedicatedHeatmap(requests);
+                } else {
+                    // Show markers and proximity heatmap in normal mode
+                    requests.forEach(req => {
+                        const color = req.status === 'ACTIVE' ? '#ff4444' : req.status === 'FULFILLED' ? '#44ff44' : '#ffa500';
+                        const marker = L.circleMarker([req.lat, req.lon], {
+                            radius: Math.max(8, req.priority * 3),
+                            fillColor: color,
+                            color: '#fff',
+                            weight: 2,
+                            opacity: 1,
+                            fillOpacity: 0.8
+                        }).addTo(map);
+                        
+                        marker.bindPopup(`
+                            <div style="min-width: 200px;">
+                                <h6>${req.description}</h6>
+                                <p><strong>Priority:</strong> ${req.priority}</p>
+                                <p><strong>Status:</strong> ${req.status}</p>
+                                <p><strong>Contact:</strong> ${req.contact_info || 'Not provided'}</p>
+                                <p><strong>Created:</strong> ${new Date(req.created_at).toLocaleString()}</p>
+                            </div>
+                        `);
+                        
+                        requestMarkers.push(marker);
+                    });
+                    
+                    // Add proximity heatmap
+                    addProximityHeatmap(requests);
+                }
+                
+            } catch (error) {
+                console.error('Error loading requests:', error);
+            }
+        }
+
+        // Add proximity heatmap
+        function addProximityHeatmap(requests) {
+            if (heatmapLayer) {
+                map.removeLayer(heatmapLayer);
+            }
+            
+            if (requests.length < 2) return;
+            
+            const heatmapData = requests.map(req => ({
+                lat: req.lat,
+                lng: req.lon,
+                    count: calculateProximityIntensity(req, requests)
+            }));
+            
+            heatmapLayer = L.heatLayer(heatmapData, {
+                radius: 25,
+                blur: 15,
+                maxZoom: 10,
+                gradient: { 0.4: 'blue', 0.6: 'cyan', 0.7: 'lime', 0.8: 'yellow', 1.0: 'red' }
+            }).addTo(map);
+        }
+
+        // Calculate proximity intensity
+        function calculateProximityIntensity(request, allRequests) {
+            let intensity = request.priority * 0.2;
+            allRequests.forEach(other => {
+                if (other.id !== request.id) {
+                    const distance = Math.sqrt(Math.pow(request.lat - other.lat, 2) + Math.pow(request.lon - other.lon, 2));
+                    if (distance < 0.01) {
+                        intensity += 0.3;
+                    }
+                }
+            });
+            return Math.min(intensity, 1.0);
+        }
+
+        // Show dedicated heatmap view
+        function showHeatmapView() {
+            // Remove all existing layers
+            if (mapLayers[currentMapMode]) {
+                map.removeLayer(mapLayers[currentMapMode]);
+            }
+            
+            // Add a neutral base layer for heatmap
+            const baseLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
+                attribution: '© OpenStreetMap © CartoDB',
+                subdomains: 'abcd'
+            });
+            baseLayer.addTo(map);
+            
+            // Toggle legend
+            document.getElementById('normal-legend').style.display = 'none';
+            document.getElementById('heatmap-legend').style.display = 'block';
+            
+            // Reload requests to show heatmap
+            loadRequests();
+        }
+
+        // Hide heatmap view and return to normal mode
+        function hideHeatmapView() {
+            // Remove base layer
+            map.eachLayer(layer => {
+                if (layer instanceof L.TileLayer) {
+                    map.removeLayer(layer);
+                }
+            });
+            
+            // Add back the selected map layer
+            if (mapLayers[currentMapMode]) {
+                mapLayers[currentMapMode].addTo(map);
+            }
+            
+            // Toggle legend back
+            document.getElementById('normal-legend').style.display = 'block';
+            document.getElementById('heatmap-legend').style.display = 'none';
+        }
+
+        // Show dedicated heatmap with enhanced visualization
+        function showDedicatedHeatmap(requests) {
+            if (requests.length === 0) return;
+            
+            // Create enhanced heatmap data based on priority and density
+            const heatmapData = requests.map(req => {
+                let intensity = req.priority * 0.3; // Base intensity from priority
+                
+                // Add density bonus for nearby requests
+                requests.forEach(other => {
+                    if (other.id !== req.id) {
+                        const distance = Math.sqrt(
+                            Math.pow(req.lat - other.lat, 2) + 
+                            Math.pow(req.lon - other.lon, 2)
+                        );
+                        if (distance < 0.02) { // Within ~2km
+                            intensity += 0.2;
+                        }
+                    }
+                });
+                
+                return {
+                    lat: req.lat,
+                    lng: req.lon,
+                    count: Math.min(intensity, 1.0)
+                };
+            });
+            
+            // Create enhanced heatmap layer
+            heatmapLayer = L.heatLayer(heatmapData, {
+                radius: 40,
+                blur: 25,
+                maxZoom: 15,
+                gradient: {
+                    0.0: 'blue',    // Low intensity
+                    0.2: 'cyan',    // Medium-low
+                    0.4: 'lime',    // Medium
+                    0.6: 'yellow',  // Medium-high
+                    0.8: 'orange',  // High
+                    1.0: 'red'      // Very high
+                }
+            }).addTo(map);
+            
+            // Add subtle markers for context (smaller and more transparent)
+            requests.forEach(req => {
+                const marker = L.circleMarker([req.lat, req.lon], {
+                    radius: 4,
+                    fillColor: '#ffffff',
+                    color: '#000000',
+                    weight: 1,
+                    opacity: 0.6,
+                    fillOpacity: 0.3
+                }).addTo(map);
+                
+                marker.bindPopup(`
+                    <div style="min-width: 200px;">
+                        <h6>${req.description}</h6>
+                        <p><strong>Priority:</strong> ${req.priority}</p>
+                        <p><strong>Status:</strong> ${req.status}</p>
+                        <p><strong>Contact:</strong> ${req.contact_info || 'Not provided'}</p>
+                        <p><strong>Created:</strong> ${new Date(req.created_at).toLocaleString()}</p>
+                    </div>
+                `);
+                
+                requestMarkers.push(marker);
+            });
+        }
+
+        // Toggle location input method
+        function toggleLocationInput() {
+            const method = document.getElementById('location-method').value;
+            const manualLocation = document.getElementById('manual-location');
+            
+            if (method === 'manual') {
+                manualLocation.style.display = 'block';
+            } else {
+                manualLocation.style.display = 'none';
+            }
+        }
+
+        // Submit request form
+        document.getElementById('request-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const submitBtn = document.getElementById('submit-btn');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Submitting...';
+            
+            try {
+                let location;
+                const locationMethod = document.getElementById('location-method').value;
+                
+                if (locationMethod === 'current') {
+                    location = await getCurrentLocation();
+                } else {
+                    const lat = parseFloat(document.getElementById('latitude').value);
+                    const lon = parseFloat(document.getElementById('longitude').value);
+                    
+                    if (isNaN(lat) || isNaN(lon)) {
+                        throw new Error('Please enter valid latitude and longitude coordinates');
+                    }
+                    
+                    if (lat < -90 || lat > 90) {
+                        throw new Error('Latitude must be between -90 and 90');
+                    }
+                    
+                    if (lon < -180 || lon > 180) {
+                        throw new Error('Longitude must be between -180 and 180');
+                    }
+                    
+                    location = { lat, lon };
+                }
+                
+                const description = document.getElementById('description').value;
+                const priority = parseInt(document.getElementById('priority').value);
+                const contact = document.getElementById('contact').value;
+                
+                const response = await fetch('/submit_request', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        lat: location.lat,
+                        lon: location.lon,
+                        description: description,
+                        priority: priority,
+                        contact_info: contact
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    alert('✅ Request submitted successfully!');
+                    document.getElementById('request-form').reset();
+                    document.getElementById('location-method').value = 'current';
+                    toggleLocationInput();
+                    loadRequests();
+                    loadMyRequests();
+                    checkCooldown();
+                } else {
+                    alert(`❌ Error: ${result.message}`);
+                }
+            } catch (error) {
+                alert(`❌ Error: ${error.message}`);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-paper-plane me-2"></i>Submit Request';
+            }
+        });
+
+        // Get current location
+        function getCurrentLocation() {
+            return new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject(new Error('Geolocation not supported'));
+                    return;
+                }
+                
+                navigator.geolocation.getCurrentPosition(
+                    (position) => resolve({
+                        lat: position.coords.latitude,
+                        lon: position.coords.longitude
+                    }),
+                    (error) => reject(error)
+                );
+            });
+        }
+
+        // Load my requests
+        async function loadMyRequests() {
+            try {
+                const response = await fetch('/api/my-requests');
+                const requests = await response.json();
+                
+                const container = document.getElementById('my-requests');
+                
+                if (requests.length === 0) {
+                    container.innerHTML = '<div class="no-requests">No requests submitted yet</div>';
+                    return;
+                }
+                
+                container.innerHTML = requests.map(req => `
+                    <div class="my-request">
+                        <h6>${req.description}</h6>
+                        <p>Priority: ${req.priority} | ${new Date(req.created_at).toLocaleString()}</p>
+                        <span class="status status-${req.status.toLowerCase()}">${req.status}</span>
+                        ${req.status === 'ACTIVE' ? `<br><button class="btn-revoke" onclick="revokeRequest(${req.id})">🗑️ Revoke</button>` : ''}
+                    </div>
+                `).join('');
+            } catch (error) {
+                document.getElementById('my-requests').innerHTML = '<div class="no-requests">Error loading requests</div>';
+            }
+        }
+
+        // Revoke request
+        async function revokeRequest(requestId) {
+            if (!confirm('Are you sure you want to revoke this request?')) return;
+            
+            try {
+                const response = await fetch(`/api/requests/${requestId}/revoke`, { method: 'POST' });
+                const result = await response.json();
+                
+                if (response.ok) {
+                    alert('✅ Request revoked successfully!');
+                    loadRequests();
+                    loadMyRequests();
+                    checkCooldown();
+                } else {
+                    alert(`❌ Error: ${result.message}`);
+                }
+            } catch (error) {
+                alert(`❌ Error: ${error.message}`);
+            }
+        }
+
+        // Check cooldown status
+        async function checkCooldown() {
+            try {
+                const response = await fetch('/api/cooldown');
+                const cooldown = await response.json();
+                
+                const cooldownInfo = document.getElementById('cooldown-info');
+                const submitBtn = document.getElementById('submit-btn');
+                
+                if (cooldown.in_cooldown) {
+                    cooldownInfo.style.display = 'block';
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = '⏰ In Cooldown';
+                    
+                    let remaining = cooldown.remaining_seconds;
+                    const timerEl = document.getElementById('cooldown-timer');
+                    
+                    const updateTimer = () => {
+                        const hours = Math.floor(remaining / 3600);
+                        const minutes = Math.floor((remaining % 3600) / 60);
+                        const seconds = remaining % 60;
+                        timerEl.textContent = `${hours}h ${minutes}m ${seconds}s remaining`;
+                        
+                        if (remaining <= 0) {
+                            cooldownInfo.style.display = 'none';
+                            submitBtn.disabled = false;
+                            submitBtn.innerHTML = '<i class="fas fa-paper-plane me-2"></i>Submit Request';
+                            return;
+                        }
+                        remaining--;
+                        setTimeout(updateTimer, 1000);
+                    };
+                    updateTimer();
+                } else {
+                    cooldownInfo.style.display = 'none';
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane me-2"></i>Submit Request';
+                }
+            } catch (error) {
+                console.error('Error checking cooldown:', error);
+            }
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            loadMyRequests();
+        });
+    </script>
+</body>
+</html>

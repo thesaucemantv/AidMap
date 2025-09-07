@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Submit Food Request - AidMap</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .container {
+            padding-top: 2rem;
+        }
+        .card {
+            border: none;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+            background: rgba(255,255,255,0.95);
+        }
+        .card-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px 15px 0 0 !important;
+            padding: 1.5rem;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 25px;
+            padding: 0.75rem 2rem;
+            font-weight: 600;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        .form-control, .form-select {
+            border-radius: 10px;
+            border: 2px solid #e9ecef;
+            padding: 0.75rem 1rem;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: #667eea;
+            box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+        }
+        .alert {
+            border-radius: 10px;
+            border: none;
+        }
+        .location-inputs {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+        .priority-info {
+            font-size: 0.9rem;
+            color: #6c757d;
+            margin-top: 0.5rem;
+        }
+        .back-btn {
+            color: white;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .back-btn:hover {
+            color: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="row justify-content-center">
+            <div class="col-md-8 col-lg-6">
+                <div class="card">
+                    <div class="card-header text-center">
+                        <h2><i class="fas fa-utensils me-2"></i>Submit Food Request</h2>
+                        <p class="mb-0">Help us connect you with food assistance</p>
+                        <a href="/" class="back-btn">
+                            <i class="fas fa-arrow-left me-1"></i>Back to Map
+                        </a>
+                    </div>
+                    <div class="card-body p-4">
+                        {% if error %}
+                        <div class="alert alert-danger" role="alert">
+                            <i class="fas fa-exclamation-triangle me-2"></i>{{ error }}
+                        </div>
+                        {% endif %}
+                        
+                        {% if cooldown_status and cooldown_status.in_cooldown %}
+                        <div class="alert alert-warning" role="alert">
+                            <i class="fas fa-clock me-2"></i>
+                            <strong>Cooldown Active:</strong> You can only submit one request per 24 hours.
+                            <br>Time remaining: <span id="cooldown-timer">{{ cooldown_status.remaining_seconds }}</span> seconds
+                            <br><small><i class="fas fa-info-circle me-1"></i>You can revoke your current request to submit a new one immediately.</small>
+                        </div>
+                        {% endif %}
+                        
+                        <form id="requestForm" method="POST" action="/submit_request">
+                            <!-- Location Section -->
+                            <div class="location-inputs">
+                                <h5 class="mb-3"><i class="fas fa-map-marker-alt me-2"></i>Location</h5>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <label for="lat" class="form-label">Latitude</label>
+                                        <input type="number" class="form-control" id="lat" name="lat" 
+                                               step="any" required placeholder="e.g., 47.6101">
+                                        <small class="form-text text-muted">Enter your latitude coordinate</small>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="lon" class="form-label">Longitude</label>
+                                        <input type="number" class="form-control" id="lon" name="lon" 
+                                               step="any" required placeholder="e.g., -122.2015">
+                                        <small class="form-text text-muted">Enter your longitude coordinate</small>
+                                    </div>
+                                </div>
+                                <div class="mt-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="getCurrentLocation()">
+                                        <i class="fas fa-crosshairs me-1"></i>Use Current Location
+                                    </button>
+                                    <small class="text-muted ms-2">Click to automatically detect your location</small>
+                                </div>
+                            </div>
+
+                            <!-- Description Section -->
+                            <div class="mb-3">
+                                <label for="description" class="form-label">
+                                    <i class="fas fa-comment-alt me-2"></i>Description
+                                </label>
+                                <textarea class="form-control" id="description" name="description" 
+                                         rows="4" required placeholder="Please describe your food assistance needs..."></textarea>
+                                <small class="form-text text-muted">Be specific about what type of food assistance you need</small>
+                            </div>
+
+                            <!-- Priority Section -->
+                            <div class="mb-3">
+                                <label for="priority" class="form-label">
+                                    <i class="fas fa-exclamation-circle me-2"></i>Priority Level
+                                </label>
+                                <select class="form-select" id="priority" name="priority" required>
+                                    <option value="1">1 - Low Priority</option>
+                                    <option value="2">2 - Below Average</option>
+                                    <option value="3" selected>3 - Average Priority</option>
+                                    <option value="4">4 - High Priority</option>
+                                    <option value="5">5 - Emergency</option>
+                                </select>
+                                <div class="priority-info">
+                                    <strong>Priority Guidelines:</strong><br>
+                                    1-2: Non-urgent needs, can wait a few days<br>
+                                    3: Standard request, help needed within 1-2 days<br>
+                                    4: Urgent need, help needed within 24 hours<br>
+                                    5: Emergency situation, immediate assistance required
+                                </div>
+                            </div>
+
+                            <!-- Contact Information -->
+                            <div class="mb-4">
+                                <label for="contact_info" class="form-label">
+                                    <i class="fas fa-envelope me-2"></i>Contact Information (Optional)
+                                </label>
+                                <input type="text" class="form-control" id="contact_info" name="contact_info" 
+                                       placeholder="Email, phone number, or other contact method">
+                                <small class="form-text text-muted">This helps volunteers coordinate assistance with you</small>
+                            </div>
+
+                            <!-- Submit Button -->
+                            <div class="d-grid">
+                                <button type="submit" class="btn btn-primary btn-lg" id="submitBtn" 
+                                        {% if cooldown_status and cooldown_status.in_cooldown %}disabled{% endif %}>
+                                    <i class="fas fa-paper-plane me-2"></i>
+                                    {% if cooldown_status and cooldown_status.in_cooldown %}
+                                        Request in Cooldown
+                                    {% else %}
+                                        Submit Food Request
+                                    {% endif %}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                
+                <!-- Information Card -->
+                <div class="card mt-4">
+                    <div class="card-body">
+                        <h5><i class="fas fa-info-circle me-2"></i>How It Works</h5>
+                        <ol class="mb-0">
+                            <li>Fill out the form above with your location and food assistance needs</li>
+                            <li>Your request will appear on the map for volunteers to see</li>
+                            <li>Volunteers can contact you using the information you provide</li>
+                            <li><strong>One request per 24 hours:</strong> You can only submit one food request every 24 hours</li>
+                            <li><strong>Revoke & Resubmit:</strong> You can revoke unfulfilled requests to submit a new one immediately</li>
+                            <li>You can update or cancel your request at any time</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function getCurrentLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    function(position) {
+                        document.getElementById('lat').value = position.coords.latitude.toFixed(6);
+                        document.getElementById('lon').value = position.coords.longitude.toFixed(6);
+                        
+                        // Show success message
+                        const alertDiv = document.createElement('div');
+                        alertDiv.className = 'alert alert-success alert-dismissible fade show';
+                        alertDiv.innerHTML = `
+                            <i class="fas fa-check-circle me-2"></i>Location detected successfully!
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        `;
+                        document.querySelector('.card-body').insertBefore(alertDiv, document.querySelector('.card-body').firstChild);
+                    },
+                    function(error) {
+                        let errorMessage = 'Unable to detect your location. ';
+                        switch(error.code) {
+                            case error.PERMISSION_DENIED:
+                                errorMessage += 'Please allow location access and try again.';
+                                break;
+                            case error.POSITION_UNAVAILABLE:
+                                errorMessage += 'Location information is unavailable.';
+                                break;
+                            case error.TIMEOUT:
+                                errorMessage += 'Location request timed out.';
+                                break;
+                            default:
+                                errorMessage += 'An unknown error occurred.';
+                                break;
+                        }
+                        
+                        const alertDiv = document.createElement('div');
+                        alertDiv.className = 'alert alert-warning alert-dismissible fade show';
+                        alertDiv.innerHTML = `
+                            <i class="fas fa-exclamation-triangle me-2"></i>${errorMessage}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        `;
+                        document.querySelector('.card-body').insertBefore(alertDiv, document.querySelector('.card-body').firstChild);
+                    }
+                );
+            } else {
+                const alertDiv = document.createElement('div');
+                alertDiv.className = 'alert alert-warning alert-dismissible fade show';
+                alertDiv.innerHTML = `
+                    <i class="fas fa-exclamation-triangle me-2"></i>Geolocation is not supported by this browser.
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                `;
+                document.querySelector('.card-body').insertBefore(alertDiv, document.querySelector('.card-body').firstChild);
+            }
+        }
+
+        // Cooldown countdown timer
+        {% if cooldown_status and cooldown_status.in_cooldown %}
+        let remainingSeconds = {{ cooldown_status.remaining_seconds }};
+        const timerElement = document.getElementById('cooldown-timer');
+        const submitBtn = document.getElementById('submitBtn');
+        
+        function updateTimer() {
+            if (remainingSeconds <= 0) {
+                timerElement.textContent = '0';
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-paper-plane me-2"></i>Submit Food Request';
+                document.querySelector('.alert-warning').style.display = 'none';
+                return;
+            }
+            
+            const hours = Math.floor(remainingSeconds / 3600);
+            const minutes = Math.floor((remainingSeconds % 3600) / 60);
+            const seconds = remainingSeconds % 60;
+            
+            if (hours > 0) {
+                timerElement.textContent = `${hours}h ${minutes}m ${seconds}s`;
+            } else if (minutes > 0) {
+                timerElement.textContent = `${minutes}m ${seconds}s`;
+            } else {
+                timerElement.textContent = `${seconds}s`;
+            }
+            
+            remainingSeconds--;
+        }
+        
+        // Update timer every second
+        setInterval(updateTimer, 1000);
+        updateTimer(); // Initial call
+        {% endif %}
+
+        // Form validation
+        document.getElementById('requestForm').addEventListener('submit', function(e) {
+            const lat = parseFloat(document.getElementById('lat').value);
+            const lon = parseFloat(document.getElementById('lon').value);
+            const description = document.getElementById('description').value.trim();
+            
+            if (isNaN(lat) || lat < -90 || lat > 90) {
+                e.preventDefault();
+                alert('Please enter a valid latitude between -90 and 90');
+                return;
+            }
+            
+            if (isNaN(lon) || lon < -180 || lon > 180) {
+                e.preventDefault();
+                alert('Please enter a valid longitude between -180 and 180');
+                return;
+            }
+            
+            if (description.length < 10) {
+                e.preventDefault();
+                alert('Please provide a more detailed description (at least 10 characters)');
+                return;
+            }
+        });
+    </script>
+</body>
+</html>
